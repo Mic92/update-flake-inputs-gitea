@@ -1,35 +1,33 @@
 {
   description = "Update Nix flake inputs and create pull requests on Gitea";
 
-  inputs = {
-    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
-    flake-parts.url = "github:hercules-ci/flake-parts";
-  };
+  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
 
   outputs =
-    inputs@{ flake-parts, ... }:
-    flake-parts.lib.mkFlake { inherit inputs; } {
+    { self, nixpkgs }:
+    let
       systems = [
         "x86_64-linux"
         "aarch64-linux"
-        "x86_64-darwin"
         "aarch64-darwin"
       ];
+      forAllSystems = f: nixpkgs.lib.genAttrs systems (system: f nixpkgs.legacyPackages.${system});
 
       perSystem =
-        { config, pkgs, ... }:
+        pkgs:
         let
+          update-flake-inputs = pkgs.callPackage ./package.nix { };
           python = pkgs.python313;
           pythonEnv = python.withPackages (
             ps: with ps; [
-              config.packages.update-flake-inputs
+              update-flake-inputs
               pytest
             ]
           );
 
           mypyEnv = python.withPackages (
             ps: with ps; [
-              config.packages.update-flake-inputs
+              update-flake-inputs
               mypy
               pytest
             ]
@@ -69,29 +67,8 @@
 
                 touch $out
               '';
-        in
-        {
-          packages.update-flake-inputs = pkgs.callPackage ./package.nix { };
-          packages.default = config.packages.update-flake-inputs;
 
-          devShells.default = pkgs.callPackage ./shell.nix {
-            inherit (config.packages) update-flake-inputs;
-          };
-
-          checks.pytest = pytestCheck;
-
-          checks.mypy = pkgs.runCommand "mypy" { nativeBuildInputs = [ mypyEnv ]; } ''
-            cp -r ${./.} ./src
-            chmod +w -R ./src
-            cd ./src
-
-            export HOME=$TMPDIR
-            mypy .
-
-            touch $out
-          '';
-
-          formatter = pkgs.treefmt.withConfig {
+          treefmt = pkgs.treefmt.withConfig {
             runtimeInputs = [
               pkgs.nixfmt-rs
               pkgs.ruff
@@ -116,7 +93,37 @@
               };
             };
           };
-          checks.treefmt = config.formatter.check inputs.self;
+        in
+        {
+          packages = {
+            inherit update-flake-inputs;
+            default = update-flake-inputs;
+          };
+
+          devShells.default = pkgs.callPackage ./shell.nix { inherit update-flake-inputs; };
+
+          formatter = treefmt;
+
+          checks = {
+            pytest = pytestCheck;
+            mypy = pkgs.runCommand "mypy" { nativeBuildInputs = [ mypyEnv ]; } ''
+              cp -r ${./.} ./src
+              chmod +w -R ./src
+              cd ./src
+
+              export HOME=$TMPDIR
+              mypy .
+
+              touch $out
+            '';
+            treefmt = treefmt.check self;
+          };
         };
+    in
+    {
+      packages = forAllSystems (pkgs: (perSystem pkgs).packages);
+      devShells = forAllSystems (pkgs: (perSystem pkgs).devShells);
+      formatter = forAllSystems (pkgs: (perSystem pkgs).formatter);
+      checks = forAllSystems (pkgs: (perSystem pkgs).checks);
     };
 }
