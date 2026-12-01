@@ -11,6 +11,14 @@ import pytest
 
 from update_flake_inputs.flake_service import FlakeService
 
+from .updatable import GIT, write_updatable_flake
+
+
+def _commit_all(repo: Path) -> None:
+    subprocess.run([*GIT, "init", "-b", "main"], cwd=repo, check=True)
+    subprocess.run([*GIT, "add", "."], cwd=repo, check=True)
+    subprocess.run([*GIT, "commit", "-m", "Initial commit"], cwd=repo, check=True)
+
 
 class TestFlakeService:
     """Test cases for FlakeService."""
@@ -152,133 +160,51 @@ class TestFlakeService:
         assert "flake-utils" in nested_subflake.inputs
         assert "nixos-hardware" not in nested_subflake.inputs
 
-    @pytest.mark.impure
     def test_update_flake_input(
         self,
         flake_service: FlakeService,
-        fixtures_path: Path,
+        tmp_path: Path,
     ) -> None:
         """Test updating a flake input and modifying the lock file."""
-        # Create a temporary directory for the test
-        with tempfile.TemporaryDirectory() as temp_dir:
-            temp_path = Path(temp_dir)
+        repo = tmp_path / "repo"
+        write_updatable_flake(repo, tmp_path / "dep")
+        _commit_all(repo)
 
-            # Copy minimal flake to temp directory
-            shutil.copy(
-                fixtures_path / "minimal" / "flake.nix",
-                temp_path / "flake.nix",
-            )
-            shutil.copy(
-                fixtures_path / "minimal" / "flake.lock",
-                temp_path / "flake.lock",
-            )
+        original_lock = json.loads((repo / "flake.lock").read_text())
 
-            # Initialize git repo in temp directory
-            subprocess.run(["git", "init"], cwd=temp_path, check=True)
-            subprocess.run(["git", "add", "."], cwd=temp_path, check=True)
-            subprocess.run(
-                ["git", "commit", "-m", "Initial commit"],
-                cwd=temp_path,
-                check=True,
-                env={
-                    **os.environ,
-                    "GIT_AUTHOR_NAME": "Test User",
-                    "GIT_AUTHOR_EMAIL": "test@example.com",
-                    "GIT_COMMITTER_NAME": "Test User",
-                    "GIT_COMMITTER_EMAIL": "test@example.com",
-                },
-            )
+        flake_service.update_flake_input("flake-utils", "flake.nix", str(repo))
 
-            # Get the original lock file content
-            original_lock_content = (temp_path / "flake.lock").read_text()
-            original_lock = json.loads(original_lock_content)
-            original_flake_utils_rev = original_lock["nodes"]["flake-utils"]["locked"]["rev"]
+        updated_lock = json.loads((repo / "flake.lock").read_text())
+        locked = updated_lock["nodes"]["flake-utils"]["locked"]
+        assert "narHash" in locked
+        assert locked["rev"] != original_lock["nodes"]["flake-utils"]["locked"]["rev"]
 
-            # Update flake-utils input
-            flake_service.update_flake_input("flake-utils", "flake.nix", str(temp_path))
-
-            # Check that the lock file was modified
-            updated_lock_content = (temp_path / "flake.lock").read_text()
-            updated_lock = json.loads(updated_lock_content)
-
-            # The lock file should have changed
-            assert updated_lock_content != original_lock_content
-
-            # The flake-utils input should still exist
-            assert "flake-utils" in updated_lock["nodes"]
-            assert updated_lock["nodes"]["flake-utils"]["locked"]["owner"] == "numtide"
-            assert updated_lock["nodes"]["flake-utils"]["locked"]["repo"] == "flake-utils"
-            assert "rev" in updated_lock["nodes"]["flake-utils"]["locked"]
-            assert "narHash" in updated_lock["nodes"]["flake-utils"]["locked"]
-
-            # The revision should have changed from our old one
-            assert updated_lock["nodes"]["flake-utils"]["locked"]["rev"] != original_flake_utils_rev
-
-    @pytest.mark.impure
     def test_update_subflake_input(
         self,
         flake_service: FlakeService,
-        fixtures_path: Path,
+        tmp_path: Path,
     ) -> None:
         """Test updating a flake input in a subdirectory (subflake)."""
-        with tempfile.TemporaryDirectory() as temp_dir:
-            temp_path = Path(temp_dir)
+        repo = tmp_path / "repo"
+        sub_dir = repo / "sub"
+        write_updatable_flake(repo, tmp_path / "dep")
+        write_updatable_flake(sub_dir, tmp_path / "sub-dep")
+        _commit_all(repo)
 
-            # Copy minimal flake to a subdirectory
-            sub_dir = temp_path / "sub"
-            sub_dir.mkdir()
-            shutil.copy(
-                fixtures_path / "minimal" / "flake.nix",
-                sub_dir / "flake.nix",
-            )
-            shutil.copy(
-                fixtures_path / "minimal" / "flake.lock",
-                sub_dir / "flake.lock",
-            )
+        def locked_rev(flake_dir: Path) -> str:
+            lock = json.loads((flake_dir / "flake.lock").read_text())
+            rev: str = lock["nodes"]["flake-utils"]["locked"]["rev"]
+            return rev
 
-            # Copy minimal flake to root
-            shutil.copy(
-                fixtures_path / "minimal" / "flake.nix",
-                temp_path / "flake.nix",
-            )
-            shutil.copy(
-                fixtures_path / "minimal" / "flake.lock",
-                temp_path / "flake.lock",
-            )
+        original_root_rev = locked_rev(repo)
+        original_sub_rev = locked_rev(sub_dir)
 
-            # Initialize git repo in temp directory
-            subprocess.run(["git", "init"], cwd=temp_path, check=True)
-            subprocess.run(["git", "add", "."], cwd=temp_path, check=True)
-            subprocess.run(
-                ["git", "commit", "-m", "Initial commit"],
-                cwd=temp_path,
-                check=True,
-                env={
-                    **os.environ,
-                    "GIT_AUTHOR_NAME": "Test User",
-                    "GIT_AUTHOR_EMAIL": "test@example.com",
-                    "GIT_COMMITTER_NAME": "Test User",
-                    "GIT_COMMITTER_EMAIL": "test@example.com",
-                },
-            )
+        flake_service.update_flake_input("flake-utils", "flake.nix", str(repo))
+        assert locked_rev(repo) != original_root_rev
+        assert locked_rev(sub_dir) == original_sub_rev
 
-            original_root_lock = json.loads((temp_path / "flake.lock").read_text())
-            original_root_rev = original_root_lock["nodes"]["flake-utils"]["locked"]["rev"]
-
-            original_sub_lock = json.loads((sub_dir / "flake.lock").read_text())
-            original_sub_rev = original_sub_lock["nodes"]["flake-utils"]["locked"]["rev"]
-
-            # Update flake-utils in the root flake
-            flake_service.update_flake_input("flake-utils", "flake.nix", str(temp_path))
-
-            updated_root_lock = json.loads((temp_path / "flake.lock").read_text())
-            assert updated_root_lock["nodes"]["flake-utils"]["locked"]["rev"] != original_root_rev
-
-            # Update flake-utils in the subflake
-            flake_service.update_flake_input("flake-utils", "sub/flake.nix", str(temp_path))
-
-            updated_sub_lock = json.loads((sub_dir / "flake.lock").read_text())
-            assert updated_sub_lock["nodes"]["flake-utils"]["locked"]["rev"] != original_sub_rev
+        flake_service.update_flake_input("flake-utils", "sub/flake.nix", str(repo))
+        assert locked_rev(sub_dir) != original_sub_rev
 
     def test_update_nonexistent_input(
         self,

@@ -35,22 +35,15 @@
             ]
           );
 
-          mkPytestCheck =
-            {
-              impure ? false,
-            }:
-            pkgs.runCommand "pytest${pkgs.lib.optionalString impure "-impure"}"
-              (
-                {
-                  nativeBuildInputs = [
-                    pythonEnv
-                    pkgs.git
-                    pkgs.nix
-                  ]
-                  ++ pkgs.lib.optionals impure [ pkgs.cacert ];
-                }
-                // pkgs.lib.optionalAttrs impure { __impure = true; }
-              )
+          pytestCheck =
+            pkgs.runCommand "pytest"
+              {
+                nativeBuildInputs = [
+                  pythonEnv
+                  pkgs.git
+                  pkgs.nix
+                ];
+              }
               ''
                 cp -r ${./.} ./src
                 chmod +w -R ./src
@@ -72,9 +65,7 @@
                 export GIT_COMMITTER_NAME="Test User"
                 export GIT_COMMITTER_EMAIL="test@example.com"
 
-                ${pkgs.lib.optionalString impure "export SSL_CERT_FILE=${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt"}
-
-                python -m pytest ${pkgs.lib.optionalString (!impure) "-m 'not impure'"} tests/
+                python -m pytest tests/
 
                 touch $out
               '';
@@ -87,8 +78,7 @@
             inherit (config.packages) update-flake-inputs;
           };
 
-          checks.pytest = mkPytestCheck { };
-          checks.pytest-impure = mkPytestCheck { impure = true; };
+          checks.pytest = pytestCheck;
 
           checks.mypy = pkgs.runCommand "mypy" { nativeBuildInputs = [ mypyEnv ]; } ''
             cp -r ${./.} ./src

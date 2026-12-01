@@ -1,7 +1,6 @@
 """Integration tests for process_flake_updates based on TypeScript test scenarios."""
 
 import os
-import shutil
 import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -12,6 +11,8 @@ from update_flake_inputs.cli import process_flake_updates
 from update_flake_inputs.exceptions import FlakeServiceError, UpdateFlakeInputsError
 from update_flake_inputs.flake_service import Flake, FlakeService
 from update_flake_inputs.gitea_service import GiteaService
+
+from .updatable import write_updatable_flake
 
 
 def _setup_git_repo(tmp_path: Path) -> None:
@@ -181,31 +182,12 @@ class TestProcessFlakeUpdates:
         finally:
             os.chdir(original_cwd)
 
-    @pytest.mark.impure
     def test_with_updatable_flake_input(
         self,
         tmp_path: Path,
-        fixtures_path: Path,
     ) -> None:
         """Test PR creation when flake input has available updates."""
-        # Create a flake with flake-utils that can be updated
-        flake_content = """{
-  inputs = {
-    flake-utils.url = "github:numtide/flake-utils";
-  };
-
-  outputs = { self, flake-utils }: {
-    # Test flake with updatable input
-  };
-}"""
-
-        (tmp_path / "flake.nix").write_text(flake_content)
-
-        # Copy old lock file from minimal fixture
-        shutil.copy(
-            fixtures_path / "minimal" / "flake.lock",
-            tmp_path / "flake.lock",
-        )
+        write_updatable_flake(tmp_path, tmp_path.parent / f"dep-{tmp_path.name}")
 
         _setup_git_repo(tmp_path)
 
@@ -264,11 +246,9 @@ class TestProcessFlakeUpdates:
         finally:
             os.chdir(original_cwd)
 
-    @pytest.mark.impure
     def test_worktree_based_on_base_branch_not_head(
         self,
         tmp_path: Path,
-        fixtures_path: Path,
     ) -> None:
         """Test that update branches are based on base_branch, not current HEAD.
 
@@ -276,22 +256,7 @@ class TestProcessFlakeUpdates:
         should still be based on origin/<base_branch> so that commits from
         the triggering branch don't leak into the update branch.
         """
-        flake_content = """{
-  inputs = {
-    flake-utils.url = "github:numtide/flake-utils";
-  };
-
-  outputs = { self, flake-utils }: {
-    # Test flake with updatable input
-  };
-}"""
-
-        (tmp_path / "flake.nix").write_text(flake_content)
-
-        shutil.copy(
-            fixtures_path / "minimal" / "flake.lock",
-            tmp_path / "flake.lock",
-        )
+        write_updatable_flake(tmp_path, tmp_path.parent / f"dep-{tmp_path.name}")
 
         _setup_git_repo(tmp_path)
 
@@ -353,31 +318,12 @@ class TestProcessFlakeUpdates:
         finally:
             os.chdir(original_cwd)
 
-    @pytest.mark.impure
     def test_custom_git_author_committer(
         self,
         tmp_path: Path,
-        fixtures_path: Path,
     ) -> None:
         """Test that custom git author/committer configuration is used."""
-        # Create a flake with flake-utils
-        flake_content = """{
-  inputs = {
-    flake-utils.url = "github:numtide/flake-utils";
-  };
-
-  outputs = { self, flake-utils }: {
-    # Test flake
-  };
-}"""
-
-        (tmp_path / "flake.nix").write_text(flake_content)
-
-        # Copy old lock file from minimal fixture
-        shutil.copy(
-            fixtures_path / "minimal" / "flake.lock",
-            tmp_path / "flake.lock",
-        )
+        write_updatable_flake(tmp_path, tmp_path.parent / f"dep-{tmp_path.name}")
 
         _setup_git_repo(tmp_path)
 
@@ -424,31 +370,12 @@ class TestProcessFlakeUpdates:
         finally:
             os.chdir(original_cwd)
 
-    @pytest.mark.impure
     def test_branch_suffix(
         self,
         tmp_path: Path,
-        fixtures_path: Path,
     ) -> None:
         """Test that branch suffix is properly appended to branch names."""
-        # Create a flake with flake-utils
-        flake_content = """{
-  inputs = {
-    flake-utils.url = "github:numtide/flake-utils";
-  };
-
-  outputs = { self, flake-utils }: {
-    # Test flake
-  };
-}"""
-
-        (tmp_path / "flake.nix").write_text(flake_content)
-
-        # Copy old lock file from minimal fixture
-        shutil.copy(
-            fixtures_path / "minimal" / "flake.lock",
-            tmp_path / "flake.lock",
-        )
+        write_updatable_flake(tmp_path, tmp_path.parent / f"dep-{tmp_path.name}")
 
         _setup_git_repo(tmp_path)
 
@@ -558,29 +485,12 @@ class TestProcessFlakeUpdates:
         finally:
             os.chdir(original_cwd)
 
-    @pytest.mark.impure
     def test_fails_at_end_when_individual_input_fails(
         self,
         tmp_path: Path,
-        fixtures_path: Path,
     ) -> None:
         """Test that the action continues updating other inputs but fails at the end."""
-        flake_content = """{
-  inputs = {
-    flake-utils.url = "github:numtide/flake-utils";
-  };
-
-  outputs = { self, flake-utils }: {
-    # Test flake with updatable input
-  };
-}"""
-
-        (tmp_path / "flake.nix").write_text(flake_content)
-
-        shutil.copy(
-            fixtures_path / "minimal" / "flake.lock",
-            tmp_path / "flake.lock",
-        )
+        write_updatable_flake(tmp_path, tmp_path.parent / f"dep-{tmp_path.name}")
 
         _setup_git_repo(tmp_path)
 
