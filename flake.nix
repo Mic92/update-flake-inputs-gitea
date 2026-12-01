@@ -4,16 +4,11 @@
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
     flake-parts.url = "github:hercules-ci/flake-parts";
-    treefmt-nix.url = "github:numtide/treefmt-nix";
   };
 
   outputs =
     inputs@{ flake-parts, ... }:
     flake-parts.lib.mkFlake { inherit inputs; } {
-      imports = [
-        inputs.treefmt-nix.flakeModule
-      ];
-
       systems = [
         "x86_64-linux"
         "aarch64-linux"
@@ -106,14 +101,32 @@
             touch $out
           '';
 
-          treefmt = {
-            projectRootFile = "flake.nix";
-            programs = {
-              nixfmt.enable = true;
-              ruff.format = true;
-              ruff.check = true;
+          formatter = pkgs.treefmt.withConfig {
+            runtimeInputs = [
+              pkgs.nixfmt-rs
+              pkgs.ruff
+            ];
+            settings.formatter = {
+              nixfmt = {
+                command = "nixfmt";
+                includes = [ "*.nix" ];
+              };
+              ruff-check = {
+                command = "ruff";
+                options = [
+                  "check"
+                  "--fix"
+                ];
+                includes = [ "*.py" ];
+              };
+              ruff-format = {
+                command = "ruff";
+                options = [ "format" ];
+                includes = [ "*.py" ];
+              };
             };
           };
+          checks.treefmt = config.formatter.check inputs.self;
         };
     };
 }
